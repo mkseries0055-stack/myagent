@@ -25,6 +25,7 @@ import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
@@ -47,16 +48,22 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var list: ListView
     private lateinit var input: EditText
-    private lateinit var sendBtn: TextView
+    private lateinit var sendBtn: FrameLayout
+    private lateinit var sendIcon: PathIcon
     private lateinit var emptyView: View
+    private lateinit var downBtn: View
+    private lateinit var titleView: TextView
     private lateinit var scrim: View
     private lateinit var drawer: LinearLayout
-    private lateinit var drawerChats: LinearLayout
+    private lateinit var drawerList: LinearLayout
     private lateinit var robotSwitch: Switch
+    private lateinit var dangerRow: TextView
     private val adapter = ChatAdapter()
     private var drawerOpen = false
     private var drawerW = 0
     private var updatingSwitch = false
+    private var lastCount = -1
+    private var lastKey = -1L
 
     private val storeListener: () -> Unit = { runOnUiThread { refreshChat() } }
 
@@ -80,11 +87,14 @@ class MainActivity : AppCompatActivity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val row = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setPadding(dp(16), dp(10), dp(16), dp(10))
                 layoutParams = AbsListView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             }
+            val wrap = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             if (position >= msgs.size) {
                 row.gravity = Gravity.START
                 row.addView(DotsView(this@MainActivity), LinearLayout.LayoutParams(dp(64), dp(32)))
@@ -97,39 +107,36 @@ class MainActivity : AppCompatActivity() {
                     text = m.text
                     textSize = 16f
                     setTextColor(Color.WHITE)
-                    maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
+                    maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
                     background = GradientDrawable().apply {
                         setColor(userBubble)
                         cornerRadius = dp(22).toFloat()
                     }
                     setPadding(dp(16), dp(11), dp(16), dp(11))
                     setTextIsSelectable(true)
-                })
+                }, wrap)
             } else {
                 row.gravity = Gravity.START
                 row.addView(TextView(this@MainActivity).apply {
                     text = m.text
                     textSize = 16f
                     setTextColor(Color.WHITE)
-                    setLineSpacing(0f, 1.25f)
-                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                    setLineSpacing(0f, 1.3f)
                     setTextIsSelectable(true)
-                })
+                }, wrap)
             }
             return row
         }
     }
 
-    private fun circleBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
-        text = label
-        textSize = 20f
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
+    private fun circleBtn(path: String, onClick: () -> Unit): FrameLayout = FrameLayout(this).apply {
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(card)
         }
-        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        val ic = lineIcon(this@MainActivity, path, Color.WHITE, 22)
+        addView(ic, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+        layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
         setOnClickListener { onClick() }
     }
 
@@ -142,15 +149,23 @@ class MainActivity : AppCompatActivity() {
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        // ওপরের দুটি গোল বাটন
+        // ওপরের বার: মেনু, (প্রজেক্টের নাম), নতুন প্রজেক্ট
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(6))
         }
-        top.addView(circleBtn("☰") { openDrawer() })
-        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(circleBtn("✎") { ChatStore.newChat(this) })
+        top.addView(circleBtn(Ic.MENU) { openDrawer() })
+        titleView = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        top.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(circleBtn(Ic.FOLDER_PLUS) { newProjectDialog() })
         page.addView(top)
 
         // মেসেজের তালিকা
@@ -159,28 +174,51 @@ class MainActivity : AppCompatActivity() {
             divider = null
             dividerHeight = 0
             adapter = this@MainActivity.adapter
-            transcriptMode = ListView.TRANSCRIPT_MODE_ALWAYS_SCROLL
             setSelector(android.R.color.transparent)
             clipToPadding = false
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, dp(4), 0, dp(8))
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(v: AbsListView?, s: Int) {}
+                override fun onScroll(v: AbsListView?, first: Int, visible: Int, total: Int) {
+                    val atBottom = total == 0 || first + visible >= total
+                    downBtn.visibility = if (atBottom) View.GONE else View.VISIBLE
+                }
+            })
         }
         body.addView(list, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         emptyView = CyberOrb(this)
         body.addView(emptyView, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
+        downBtn = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(card)
+                setStroke(dp(1), Color.parseColor("#1F2937"))
+            }
+            addView(
+                lineIcon(this@MainActivity, Ic.DOWN, Color.WHITE, 22),
+                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+            )
+            visibility = View.GONE
+            setOnClickListener {
+                if (adapter.count > 0) list.smoothScrollToPosition(adapter.count - 1)
+            }
+        }
+        body.addView(downBtn, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(16), dp(12))
+        })
         page.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // নিচের বড় গোল ইনপুট
+        // নিচের ইনপুট বক্স: ওপরে লেখা, নিচে ডানে Send
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
+            orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 setColor(card)
                 cornerRadius = dp(28).toFloat()
                 setStroke(dp(1), Color.parseColor("#1F2937"))
             }
-            setPadding(dp(18), dp(6), dp(8), dp(8))
+            setPadding(dp(18), dp(8), dp(10), dp(10))
         }
         input = EditText(this).apply {
             hint = "মেসেজ লিখুন…"
@@ -190,22 +228,31 @@ class MainActivity : AppCompatActivity() {
             background = null
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            maxLines = 5
-            setPadding(0, dp(10), dp(8), dp(10))
+            minLines = 1
+            maxLines = 6
+            setPadding(0, dp(10), dp(8), dp(6))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) { updateSend() }
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
                 override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
             })
         }
-        box.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        sendBtn = TextView(this).apply {
-            text = "➤"
-            textSize = 20f
-            gravity = Gravity.CENTER
+        box.addView(input, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        bottom.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        sendIcon = PathIcon(Ic.SEND, Color.parseColor("#6B7280"), 2.2f)
+        sendBtn = FrameLayout(this).apply {
+            val iv = ImageView(this@MainActivity).apply { setImageDrawable(sendIcon) }
+            addView(iv, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
             setOnClickListener { send() }
         }
-        box.addView(sendBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
+        bottom.addView(sendBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
+        box.addView(bottom)
         page.addView(box, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(dp(12), dp(6), dp(12), dp(12)) })
@@ -215,7 +262,7 @@ class MainActivity : AppCompatActivity() {
         ))
 
         // বাম দিকের মেনু
-        drawerW = minOf(dp(300), (resources.displayMetrics.widthPixels * 0.82f).toInt())
+        drawerW = minOf(dp(310), (resources.displayMetrics.widthPixels * 0.84f).toInt())
         scrim = View(this).apply {
             setBackgroundColor(Color.parseColor("#99000000"))
             visibility = View.GONE
@@ -254,14 +301,52 @@ class MainActivity : AppCompatActivity() {
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
     }
 
-    private fun drawerRow(label: String, color: Int, onClick: () -> Unit): TextView =
-        TextView(this).apply {
+    private fun navRow(
+        iconPath: String,
+        label: String,
+        selected: Boolean,
+        onLong: (() -> Unit)?,
+        onClick: () -> Unit
+    ): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            if (selected) {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1F2937"))
+                    cornerRadius = dp(12).toFloat()
+                }
+            }
+            setOnClickListener { onClick() }
+            if (onLong != null) {
+                setOnLongClickListener {
+                    onLong()
+                    true
+                }
+            }
+        }
+        row.addView(lineIcon(this, iconPath, if (selected) cyan else gray, 20))
+        row.addView(TextView(this).apply {
             text = label
-            textSize = 16f
-            setTextColor(color)
+            textSize = 15f
+            setTextColor(if (selected) cyan else Color.WHITE)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(20), dp(14), dp(20), dp(14))
+            setPadding(dp(14), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(dp(10), dp(2), dp(10), dp(2)) }
+        return row
+    }
+
+    private fun plainRow(label: String, color: Int, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTextColor(color)
+            setPadding(dp(26), dp(14), dp(20), dp(14))
             setOnClickListener { onClick() }
         }
 
@@ -269,17 +354,13 @@ class MainActivity : AppCompatActivity() {
         drawer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(card)
-            setPadding(0, statusBarHeight() + dp(12), 0, dp(12))
+            setPadding(0, statusBarHeight() + dp(12), 0, dp(10))
             isClickable = true
         }
-        drawer.addView(drawerRow("✎  নতুন চ্যাট", cyan) {
-            ChatStore.newChat(this)
-            closeDrawer()
-        })
 
-        drawerChats = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        drawerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         drawer.addView(
-            ScrollView(this).apply { addView(drawerChats) },
+            ScrollView(this).apply { addView(drawerList) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         )
 
@@ -290,11 +371,11 @@ class MainActivity : AppCompatActivity() {
         val robotRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(8))
+            setPadding(dp(26), dp(8), dp(20), dp(8))
         }
         robotRow.addView(TextView(this).apply {
             text = "রোবট"
-            textSize = 16f
+            textSize = 15f
             setTextColor(Color.WHITE)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         robotSwitch = Switch(this).apply {
@@ -306,25 +387,64 @@ class MainActivity : AppCompatActivity() {
         robotRow.addView(robotSwitch)
         drawer.addView(robotRow)
 
-        drawer.addView(drawerRow("অনুমতি", Color.WHITE) {
+        drawer.addView(plainRow("অনুমতি", Color.WHITE) {
             if (Settings.canDrawOverlays(this)) toast("অনুমতি দেওয়া আছে ✅") else askOverlay()
         })
-        drawer.addView(drawerRow("এই চ্যাট মুছুন", Color.parseColor("#F87171")) { confirmDelete() })
+        dangerRow = plainRow("", Color.parseColor("#F87171")) { confirmDanger() }
+        drawer.addView(dangerRow)
     }
 
-    private fun populateChats() {
-        drawerChats.removeAllViews()
-        for ((id, title) in ChatStore.summaries()) {
-            drawerChats.addView(drawerRow(title, gray) {
-                ChatStore.open(this, id)
+    private fun populateDrawer() {
+        drawerList.removeAllViews()
+        val cur = ChatStore.currentId()
+
+        drawerList.addView(navRow(Ic.CHAT, "সাধারণ চ্যাট", cur == ChatStore.GENERAL_ID, null) {
+            ChatStore.openGeneral(this)
+            closeDrawer()
+        })
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(26), dp(18), dp(14), dp(4))
+        }
+        header.addView(TextView(this).apply {
+            text = "প্রজেক্টস"
+            textSize = 12f
+            setTextColor(gray)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(FrameLayout(this).apply {
+            addView(
+                lineIcon(this@MainActivity, Ic.PLUS, cyan, 20),
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            )
+            setOnClickListener { newProjectDialog() }
+        }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        drawerList.addView(header)
+
+        val projects = ChatStore.projectList()
+        for ((id, title) in projects) {
+            drawerList.addView(navRow(Ic.FOLDER, title, cur == id, { projectOptions(id, title) }) {
+                ChatStore.openProject(this, id)
                 closeDrawer()
             })
         }
+        if (projects.isEmpty()) {
+            drawerList.addView(TextView(this).apply {
+                text = "গুরুত্বপূর্ণ কাজের জন্য আলাদা প্রজেক্ট বানান"
+                textSize = 12f
+                setTextColor(Color.parseColor("#6B7280"))
+                setPadding(dp(26), dp(6), dp(20), dp(6))
+            })
+        }
+
+        dangerRow.text =
+            if (ChatStore.currentIsProject()) "এই প্রজেক্ট মুছুন" else "চ্যাট পরিষ্কার করুন"
     }
 
     private fun openDrawer() {
         hideKeyboard()
-        populateChats()
+        populateDrawer()
         refreshSwitch()
         scrim.alpha = 0f
         scrim.visibility = View.VISIBLE
@@ -357,7 +477,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSend() {
         val has = input.text.toString().trim().isNotEmpty()
-        sendBtn.setTextColor(if (has) Color.parseColor("#0B1220") else Color.parseColor("#6B7280"))
+        sendIcon.setColor(if (has) Color.parseColor("#0B1220") else Color.parseColor("#6B7280"))
         sendBtn.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (has) cyan else Color.parseColor("#1F2937"))
@@ -370,7 +490,13 @@ class MainActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
         emptyView.visibility =
             if (adapter.msgs.isEmpty() && !adapter.typing) View.VISIBLE else View.GONE
-        list.post { if (adapter.count > 0) list.setSelection(adapter.count - 1) }
+        titleView.text = if (ChatStore.currentIsProject()) ChatStore.currentTitle() else ""
+        val key = ChatStore.currentId()
+        if (adapter.count != lastCount || key != lastKey) {
+            lastCount = adapter.count
+            lastKey = key
+            list.post { if (adapter.count > 0) list.setSelection(adapter.count - 1) }
+        }
     }
 
     private fun refreshSwitch() {
@@ -428,12 +554,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun confirmDelete() {
+    private fun nameDialog(title: String, initial: String, positive: String, onOk: (String) -> Unit) {
+        val et = EditText(this).apply {
+            setText(initial)
+            setSingleLine(true)
+            setSelectAllOnFocus(true)
+        }
+        val holder = FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(et)
+        }
         AlertDialog.Builder(this)
-            .setMessage("এই চ্যাট মুছবেন?")
+            .setTitle(title)
+            .setView(holder)
+            .setNegativeButton("বাতিল", null)
+            .setPositiveButton(positive) { _, _ -> onOk(et.text.toString()) }
+            .show()
+    }
+
+    private fun newProjectDialog() {
+        nameDialog("নতুন প্রজেক্ট", "", "তৈরি করুন") { name ->
+            ChatStore.newProject(this, name)
+            if (drawerOpen) closeDrawer()
+        }
+    }
+
+    private fun projectOptions(id: Long, title: String) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(arrayOf("নাম বদলান", "মুছুন")) { _, which ->
+                if (which == 0) {
+                    nameDialog("নাম বদলান", title, "ঠিক আছে") { n ->
+                        ChatStore.renameProject(this, id, n)
+                        populateDrawer()
+                    }
+                } else {
+                    AlertDialog.Builder(this)
+                        .setMessage("\"$title\" প্রজেক্ট মুছবেন? ভেতরের সব মেসেজ চলে যাবে।")
+                        .setNegativeButton("না", null)
+                        .setPositiveButton("মুছুন") { _, _ ->
+                            ChatStore.deleteProject(this, id)
+                            populateDrawer()
+                        }
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun confirmDanger() {
+        val project = ChatStore.currentIsProject()
+        AlertDialog.Builder(this)
+            .setMessage(
+                if (project) "এই প্রজেক্ট মুছবেন? ভেতরের সব মেসেজ চলে যাবে।"
+                else "সাধারণ চ্যাটের সব মেসেজ মুছবেন?"
+            )
             .setNegativeButton("না", null)
             .setPositiveButton("মুছুন") { _, _ ->
-                ChatStore.deleteCurrent(this)
+                if (project) ChatStore.deleteProject(this, ChatStore.currentId())
+                else ChatStore.clearGeneral(this)
                 closeDrawer()
             }
             .show()
