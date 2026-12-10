@@ -36,6 +36,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import java.io.File
+import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity() {
 
@@ -140,8 +142,35 @@ class MainActivity : AppCompatActivity() {
         setOnClickListener { onClick() }
     }
 
+    private fun installCrashLogger() {
+        val crashFile = File(filesDir, "crash.txt")
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            try {
+                crashFile.writeText(e.stackTraceToString())
+            } catch (_: Throwable) {
+            }
+            android.os.Process.killProcess(android.os.Process.myPid())
+            exitProcess(10)
+        }
+    }
+
+    private fun showLastCrash() {
+        val f = File(filesDir, "crash.txt")
+        if (!f.exists()) return
+        val text = try { f.readText().take(1600) } catch (_: Throwable) { "" }
+        f.delete()
+        if (text.isNotEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("আগের বার ক্র্যাশ হয়েছিল")
+                .setMessage(text)
+                .setPositiveButton("ঠিক আছে", null)
+                .show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashLogger()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         ChatStore.ensureLoaded(this)
@@ -168,8 +197,23 @@ class MainActivity : AppCompatActivity() {
         top.addView(circleBtn(Ic.FOLDER_PLUS) { newProjectDialog() })
         page.addView(top)
 
-        // মেসেজের তালিকা
+        // মেসেজের তালিকা (↓ বাটন আগে তৈরি, যাতে স্ক্রল-লিসেনার ক্র্যাশ না করে)
         val body = FrameLayout(this)
+        downBtn = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(card)
+                setStroke(dp(1), Color.parseColor("#1F2937"))
+            }
+            addView(
+                lineIcon(this@MainActivity, Ic.DOWN, Color.WHITE, 22),
+                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+            )
+            visibility = View.GONE
+            setOnClickListener {
+                if (adapter.count > 0) list.smoothScrollToPosition(adapter.count - 1)
+            }
+        }
         list = ListView(this).apply {
             divider = null
             dividerHeight = 0
@@ -190,21 +234,6 @@ class MainActivity : AppCompatActivity() {
         ))
         emptyView = CyberOrb(this)
         body.addView(emptyView, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
-        downBtn = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(card)
-                setStroke(dp(1), Color.parseColor("#1F2937"))
-            }
-            addView(
-                lineIcon(this@MainActivity, Ic.DOWN, Color.WHITE, 22),
-                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
-            )
-            visibility = View.GONE
-            setOnClickListener {
-                if (adapter.count > 0) list.smoothScrollToPosition(adapter.count - 1)
-            }
-        }
         body.addView(downBtn, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.END).apply {
             setMargins(0, 0, dp(16), dp(12))
         })
@@ -219,6 +248,12 @@ class MainActivity : AppCompatActivity() {
                 setStroke(dp(1), Color.parseColor("#1F2937"))
             }
             setPadding(dp(18), dp(8), dp(10), dp(10))
+        }
+        sendIcon = PathIcon(Ic.SEND, Color.parseColor("#6B7280"), 2.2f)
+        sendBtn = FrameLayout(this).apply {
+            val iv = ImageView(this@MainActivity).apply { setImageDrawable(sendIcon) }
+            addView(iv, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            setOnClickListener { send() }
         }
         input = EditText(this).apply {
             hint = "মেসেজ লিখুন…"
@@ -245,12 +280,6 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         bottom.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        sendIcon = PathIcon(Ic.SEND, Color.parseColor("#6B7280"), 2.2f)
-        sendBtn = FrameLayout(this).apply {
-            val iv = ImageView(this@MainActivity).apply { setImageDrawable(sendIcon) }
-            addView(iv, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-            setOnClickListener { send() }
-        }
         bottom.addView(sendBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
         box.addView(bottom)
         page.addView(box, LinearLayout.LayoutParams(
@@ -294,6 +323,8 @@ class MainActivity : AppCompatActivity() {
         ) {
             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+
+        showLastCrash()
     }
 
     private fun statusBarHeight(): Int {
