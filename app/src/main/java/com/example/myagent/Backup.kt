@@ -7,7 +7,9 @@ import java.io.File
 
 // আপনার বাছা ফোল্ডারে সব ডেটা কপি রাখা ও ফেরত আনা
 object Backup {
-    val FILES = listOf("chats.json", "vault.json", "rules.txt", "secrets.txt", "private_notes.txt")
+    val FILES = listOf(
+        "chats.json", "vault.json", "rules.txt", "tools.txt", "secrets.txt", "private_notes.txt"
+    )
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences("app", Context.MODE_PRIVATE)
