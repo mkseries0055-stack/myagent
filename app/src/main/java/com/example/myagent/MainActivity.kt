@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -54,7 +55,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sendIcon: PathIcon
     private lateinit var emptyView: View
     private lateinit var downBtn: View
-    private lateinit var titleView: TextView
+    private lateinit var projLabel: TextView
+    private lateinit var modelPill: TextView
     private lateinit var scrim: View
     private lateinit var drawer: LinearLayout
     private lateinit var drawerList: LinearLayout
@@ -178,22 +180,48 @@ class MainActivity : AppCompatActivity() {
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        // ওপরের বার: মেনু, (প্রজেক্টের নাম), নতুন প্রজেক্ট
+        // ওপরের বার: মেনু, মাঝে (প্রজেক্টের নাম + মডেলের নাম), নতুন প্রজেক্ট
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(6))
         }
         top.addView(circleBtn(Ic.MENU) { openDrawer() })
-        titleView = TextView(this).apply {
-            textSize = 15f
-            setTextColor(Color.WHITE)
+
+        val center = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+        }
+        projLabel = TextView(this).apply {
+            textSize = 12f
+            setTextColor(gray)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(8), 0, dp(8), 0)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
         }
-        top.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        modelPill = TextView(this).apply {
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cyan)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.parseColor("#1F2937"))
+            }
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setOnClickListener { pickModel() }
+        }
+        center.addView(projLabel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        center.addView(modelPill, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(2) })
+        top.addView(center, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(circleBtn(Ic.FOLDER_PLUS) { newProjectDialog() })
         page.addView(top)
 
@@ -418,6 +446,10 @@ class MainActivity : AppCompatActivity() {
         robotRow.addView(robotSwitch)
         drawer.addView(robotRow)
 
+        drawer.addView(plainRow("সেটিংস", Color.WHITE) {
+            closeDrawer()
+            startActivity(Intent(this, SettingsActivity::class.java))
+        })
         drawer.addView(plainRow("অনুমতি", Color.WHITE) {
             if (Settings.canDrawOverlays(this)) toast("অনুমতি দেওয়া আছে ✅") else askOverlay()
         })
@@ -498,12 +530,35 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         ChatStore.removeListener(storeListener)
+        Backup.runIfConfigured(this)
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
         refreshSwitch()
+        refreshModel()
+    }
+
+    private fun refreshModel() {
+        val a = ApiStore.active(this)
+        modelPill.text = if (a != null) "● ${a.model}  ⌄" else "API যোগ করুন"
+    }
+
+    private fun pickModel() {
+        val l = ApiStore.list(this)
+        if (l.isEmpty()) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            return
+        }
+        val names = l.map { "${it.name}  —  ${it.model}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("মডেল বাছুন")
+            .setItems(names) { _, i ->
+                ApiStore.setActive(this, l[i].id)
+                refreshModel()
+            }
+            .show()
     }
 
     private fun updateSend() {
@@ -521,7 +576,12 @@ class MainActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
         emptyView.visibility =
             if (adapter.msgs.isEmpty() && !adapter.typing) View.VISIBLE else View.GONE
-        titleView.text = if (ChatStore.currentIsProject()) ChatStore.currentTitle() else ""
+        if (ChatStore.currentIsProject()) {
+            projLabel.text = ChatStore.currentTitle()
+            projLabel.visibility = View.VISIBLE
+        } else {
+            projLabel.visibility = View.GONE
+        }
         val key = ChatStore.currentId()
         if (adapter.count != lastCount || key != lastKey) {
             lastCount = adapter.count
@@ -563,6 +623,7 @@ class MainActivity : AppCompatActivity() {
         handler.postDelayed({ refreshSwitch() }, 600)
     }
 
+    // ফোন চালানোর ক্ষমতা আসার আগ পর্যন্ত সব মেসেজ সরাসরি AI-র কাছে যায়
     private fun send() {
         val t = input.text.toString().trim()
         if (t.isEmpty()) return
@@ -570,19 +631,8 @@ class MainActivity : AppCompatActivity() {
             toast("একটু অপেক্ষা করুন")
             return
         }
-        if (Brain.isTask(t)) {
-            if (!Settings.canDrawOverlays(this)) {
-                askOverlay()
-                return
-            }
-            input.setText("")
-            hideKeyboard()
-            AgentService.start(this, t)
-            moveTaskToBack(true)
-        } else {
-            input.setText("")
-            Agent.handle(this, t, false) { }
-        }
+        input.setText("")
+        Agent.handle(this, t, false) { }
     }
 
     private fun nameDialog(title: String, initial: String, positive: String, onOk: (String) -> Unit) {
