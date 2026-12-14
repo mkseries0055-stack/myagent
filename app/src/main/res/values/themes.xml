@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="alertDialogTheme">@style/AgentAlertDialog</item>
+        <item name="colorAccent">#22D3EE</item>
+        <item name="android:windowBackground">#0B1220</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#9CA3AF</item>
+        <item name="android:textColorHint">#6B7280</item>
+    </style>
+
+    <style name="AgentAlertDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="colorAccent">#22D3EE</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#9CA3AF</item>
+        <item name="android:textColorHint">#6B7280</item>
+    </style>
+</resources>
